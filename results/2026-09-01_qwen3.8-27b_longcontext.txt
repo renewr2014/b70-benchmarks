@@ -27,8 +27,15 @@ Notes on comparability with results/2026-07-10_qwen3.6-27b_longcontext.txt:
     Disabling thinking skips that block entirely. To think on purpose, use the
     TOP-LEVEL OpenAI field "reasoning_effort": "low"|"medium"|"xhigh" --
     passing reasoning_effort inside chat_template_kwargs is ignored.
-  - The 3.6 baseline was run without that key because 3.6's template does not
-    require it. Both runs therefore measure non-thinking generation.
+  - THINKING MODE DIFFERS BETWEEN THE TWO RUNS. 3.6's template emits an
+    opening <think> block unless enable_thinking is explicitly false, and the
+    2026-07-10 script had no way to pass that, so the 3.6 baseline decoded
+    thinking output. This run decoded non-thinking output. 300 decoded tokens
+    should cost the same either way, but the difference is real and is not
+    controlled for.
+  - The kernel also differs (see above). Between the kernel bump and the
+    thinking-mode difference, the ~1% decode gap in 3.8's favour cannot be
+    attributed to the model. A same-kernel re-run of 3.6 would settle it.
   - Weights are a community AutoRound build, not an Intel one: Intel has
     published no int4 AutoRound quant of Qwen3.8-27B as of this date (only
     GGUF q4km/q2ks and an experimental 2.8-bpw mixed build needing an unmerged

@@ -123,13 +123,27 @@ serve flags, same protocol. Kernel moved 7.0.0-27 → 7.0.0-30.
 | 14,941 | 9.24s | 1,617 | **29.1** | | 28.5 |
 | 22,459 | 14.35s | 1,565 | **27.0** | | 27.0 |
 
-3.8 is ahead at four of five lengths, by 0.6–2.1%. Run-to-run variance is ±1%,
-so the honest reading is **no measurable difference**, not a speedup. Memory is
-identical to the digit: 17.89 GB weights, 21.57 GB footprint, a 34,304-token KV
-pool. Power is identical too: ~230 W sustained, 263 W peak. That is what you
-would expect from the same architecture at the same quant recipe, and it is the
-useful result — a generation jump in capability at zero cost in throughput,
-memory, or watts.
+3.8 is ahead at four of five lengths by 0.6–1.8%, and identical at 22.5k.
+Run-to-run spread is much tighter than that gap — mostly ±0.05 tok/s, about
+0.2% — and the two sets of runs do not overlap at those four lengths (3.6's
+best run at 14.9k is 28.5; 3.8's worst is 28.9). So the difference is
+consistent and above the noise floor, not a coin flip.
+
+**It should not be read as a model speedup, for two reasons.** The kernel moved
+7.0.0-27 → 7.0.0-30 between the July run and this one, and a driver bump is
+comfortably capable of a 1% swing on its own. And the two runs did not decode
+the same kind of output: 3.6's template opens a thinking block unless you
+explicitly disable it, which the July run had no way to do, while this run
+disabled thinking (it had to — see the template bug below). Neither difference
+should move throughput much, but both sit between the columns, and the effect
+being claimed is the same size as either confound. A same-kernel, same-day
+re-run of 3.6 would settle it; until then, treat these as two independent
+measurements that happen to agree, not as a controlled A/B.
+
+Memory is identical to the digit: 17.89 GB weights, 21.57 GB footprint, a
+34,304-token KV pool. Power is identical too: ~230 W sustained, 263 W peak.
+That is the useful result and it does not depend on the 1%: a new generation
+runs here at the same speed, in the same memory, on the same watts.
 
 ### The quant is the whole gate — and how to tell before you download
 

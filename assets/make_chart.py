@@ -68,7 +68,7 @@ leg = ax.legend(loc="lower left", bbox_to_anchor=(0.015, 0.02), frameon=False,
                 fontsize=9, labelcolor=INK2, handlelength=1.6, borderpad=0.2)
 for t in leg.get_texts():
     t.set_family(SANS)
-ax.text(9300, 31.4, "same container, same flags —\nthe two lines coincide within ±1% run variance",
+ax.text(9300, 31.4, "same container, same flags — 3.8 runs ~1% ahead\nto 15k, but the kernel differs between the two runs",
         fontsize=9, color=INK2, family=SANS, fontweight="bold", va="bottom")
 
 ax.set_xlim(0, 23400)
