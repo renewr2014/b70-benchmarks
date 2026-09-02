@@ -92,7 +92,8 @@ fig.text(0.055, 0.018,
          fontsize=7.5, color=MUTED, family=SANS, va="bottom")
 
 fig.subplots_adjust(left=0.075, right=0.975, top=0.80, bottom=0.19)
-out = "/home/john/Projects/b70-benchmarks/assets/decode_vs_context.png"
-import os; os.makedirs(os.path.dirname(out), exist_ok=True)
+import os
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "decode_vs_context.png")
+os.makedirs(os.path.dirname(out), exist_ok=True)
 fig.savefig(out, facecolor=SURFACE)
 print("saved", out)
