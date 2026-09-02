@@ -71,7 +71,8 @@ class LongRunResult:
     error: Optional[str] = None
 
 
-def do_request(base_url: str, model: str, prompt_text: str, timeout: int = 600) -> LongRunResult:
+def do_request(base_url: str, model: str, prompt_text: str, timeout: int = 600,
+               extra_body: Optional[dict] = None) -> LongRunResult:
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt_text}],
@@ -80,6 +81,12 @@ def do_request(base_url: str, model: str, prompt_text: str, timeout: int = 600) 
         "stream_options": {"include_usage": True},
         "temperature": 0.0,
     }
+    # Some models need a per-request switch just to answer at all — Qwen3.8's
+    # chat template raises on a None reasoning_effort, so a bare request 400s.
+    # Anything passed here is recorded in the header: a run is only reproducible
+    # if the exact payload is on the record beside the numbers.
+    if extra_body:
+        payload.update(extra_body)
     req = urllib.request.Request(
         f"{base_url}/v1/chat/completions",
         data=json.dumps(payload).encode(),
@@ -131,7 +138,8 @@ def do_request(base_url: str, model: str, prompt_text: str, timeout: int = 600) 
         return LongRunResult(0, 0, 0, 0, 0, time.perf_counter() - t_start, error=str(e))
 
 
-def warmup(base_url: str, model: str, timeout: int = 600) -> None:
+def warmup(base_url: str, model: str, timeout: int = 600,
+           extra_body: Optional[dict] = None) -> None:
     """Short request to trigger model load; excluded from measurements."""
     payload = {
         "model": model,
@@ -140,6 +148,8 @@ def warmup(base_url: str, model: str, timeout: int = 600) -> None:
         "stream": False,
         "temperature": 0.0,
     }
+    if extra_body:
+        payload.update(extra_body)
     req = urllib.request.Request(
         f"{base_url}/v1/chat/completions",
         data=json.dumps(payload).encode(),
@@ -207,20 +217,25 @@ def main():
     parser.add_argument("--url", default=DEFAULT_URL)
     parser.add_argument("--lengths", type=int, nargs="*", default=DEFAULT_LENGTHS)
     parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--extra-body", default="",
+                        help='JSON merged into each request body, e.g. '
+                             '\'{"chat_template_kwargs":{"enable_thinking":false}}\'')
     args = parser.parse_args()
+    extra_body = json.loads(args.extra_body) if args.extra_body else {}
 
     print("=" * 72)
     print(f"LONG-CONTEXT BENCHMARK — {args.model} @ {args.url}")
     print("=" * 72)
     print(f"Date: {datetime.datetime.now().astimezone().isoformat(timespec='seconds')}")
     print(f"Host: {platform.platform()}")
+    print(f"Extra request body: {json.dumps(extra_body) if extra_body else '(none)'}")
     print("Record your GPU, driver, serving stack, and exact serve flags alongside")
     print("these results — numbers without an environment are not reproducible.")
     print("=" * 72)
 
     print("\nLoading model (warmup)...", flush=True)
     t_load = time.perf_counter()
-    warmup(args.url, args.model)
+    warmup(args.url, args.model, extra_body=extra_body)
     print(f"Model ready in {time.perf_counter() - t_load:.1f}s", flush=True)
 
     monitor = TempMonitor()
@@ -233,7 +248,7 @@ def main():
             seed = "".join(random.choices(string.ascii_uppercase + string.digits, k=16))
             prompt_text = build_prompt(target, seed)
             print(f"[~{target} tok] run {run + 1}/{args.runs}... ", end="", flush=True)
-            r = do_request(args.url, args.model, prompt_text)
+            r = do_request(args.url, args.model, prompt_text, extra_body=extra_body)
             results[target].append(r)
             if r.error:
                 print(f"ERROR: {r.error}")

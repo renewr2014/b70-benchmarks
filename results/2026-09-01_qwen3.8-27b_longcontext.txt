@@ -1,0 +1,88 @@
+========================================================================
+LONG-CONTEXT BENCHMARK — Qwen3.8-27B
+========================================================================
+Date: 2026-09-01T19:47:00-05:00
+Kernel: 7.0.0-30-generic (xe driver)
+CPU: AMD Ryzen 7 9700X 8-Core Processor
+RAM: 29Gi
+GPU: Intel Corporation Battlemage G31 [Intel Graphics] [8086:e223]
+vLLM: Version: 0.14.1.dev0+gb17039bcc.d20260626.xpu
+torch: 2.10.0+xpu
+Container: intel/llm-scaler-vllm:0.14.0-b8.3.2
+Serve command: vllm serve Frozenlock/Qwen3.8-27B-int4-AutoRound --dtype=float16 --port ${PORT} --served-model-name Qwen3.8-27B --allow-deprecated-quantization --max-model-len 32768 --enforce-eager --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3
+
+Notes on comparability with results/2026-07-10_qwen3.6-27b_longcontext.txt:
+  - Same machine, same container image, same vLLM/torch build, same serve
+    flags, same benchmark protocol (5 buckets x 3 runs, 300 decode tokens,
+    temperature 0, unique random prompt prefix per run).
+  - Kernel differs: 7.0.0-30-generic here vs 7.0.0-27-generic on 2026-07-10.
+  - One payload difference, and it is NOT optional: every request carries
+    {"chat_template_kwargs": {"enable_thinking": false}}. Qwen3.8's chat
+    template evaluates `reasoning_effort|default('xhigh')`, but Jinja's
+    `default` only substitutes for an UNDEFINED name while vLLM always passes
+    the key through as None -- so a request that sets neither switch reaches
+    the raise on template line 49 and fails with HTTP 400:
+      "Unexpected reasoning effort None. Supported types are xhigh
+       (default), medium, and low."
+    Disabling thinking skips that block entirely. To think on purpose, use the
+    TOP-LEVEL OpenAI field "reasoning_effort": "low"|"medium"|"xhigh" --
+    passing reasoning_effort inside chat_template_kwargs is ignored.
+  - The 3.6 baseline was run without that key because 3.6's template does not
+    require it. Both runs therefore measure non-thinking generation.
+  - Weights are a community AutoRound build, not an Intel one: Intel has
+    published no int4 AutoRound quant of Qwen3.8-27B as of this date (only
+    GGUF q4km/q2ks and an experimental 2.8-bpw mixed build needing an unmerged
+    vLLM PR). Frozenlock/Qwen3.8-27B-int4-AutoRound matches Intel's 3.6 recipe
+    exactly: auto_round:auto_gptq packing, 4 bits, group 128, symmetric, with
+    the same fp16 exceptions on the Gated DeltaNet in_proj_a/in_proj_b layers.
+========================================================================
+Loading model (warmup)...
+Model ready in 0.2s
+[~512 tok] run 1/3... prompt=487  TTFT=0.30s  prefill=1636 tok/s  decode=32.4 tok/s
+[~512 tok] run 2/3... prompt=487  TTFT=0.30s  prefill=1648 tok/s  decode=32.3 tok/s
+[~512 tok] run 3/3... prompt=487  TTFT=0.30s  prefill=1629 tok/s  decode=32.4 tok/s
+[~2048 tok] run 1/3... prompt=1877  TTFT=1.05s  prefill=1787 tok/s  decode=31.9 tok/s
+[~2048 tok] run 2/3... prompt=1876  TTFT=1.05s  prefill=1785 tok/s  decode=31.8 tok/s
+[~2048 tok] run 3/3... prompt=1876  TTFT=1.05s  prefill=1791 tok/s  decode=31.9 tok/s
+[~8192 tok] run 1/3... prompt=7498  TTFT=4.43s  prefill=1691 tok/s  decode=30.3 tok/s
+[~8192 tok] run 2/3... prompt=7497  TTFT=4.43s  prefill=1691 tok/s  decode=30.4 tok/s
+[~8192 tok] run 3/3... prompt=7496  TTFT=4.44s  prefill=1689 tok/s  decode=30.3 tok/s
+[~16384 tok] run 1/3... prompt=14942  TTFT=9.21s  prefill=1623 tok/s  decode=28.9 tok/s
+[~16384 tok] run 2/3... prompt=14941  TTFT=9.24s  prefill=1617 tok/s  decode=29.1 tok/s
+[~16384 tok] run 3/3... prompt=14942  TTFT=9.26s  prefill=1614 tok/s  decode=28.9 tok/s
+[~24576 tok] run 1/3... prompt=22459  TTFT=14.35s  prefill=1565 tok/s  decode=27.0 tok/s
+[~24576 tok] run 2/3... prompt=22462  TTFT=14.34s  prefill=1567 tok/s  decode=27.1 tok/s
+[~24576 tok] run 3/3... prompt=22460  TTFT=14.38s  prefill=1562 tok/s  decode=26.9 tok/s
+
+========================================================================
+RESULTS (median of runs)
+========================================================================
+Prompt tok     TTFT  Prefill tok/s  Decode tok/s
+--------------------------------------------------
+       487    0.30s           1636          32.4
+      1877    1.05s           1787          31.9
+      7498    4.43s           1691          30.3
+     14941    9.24s           1617          29.1
+     22459   14.35s           1565          27.0
+
+Temps during run (°C):
+  hwmon5/vram_ch_4         min=52 avg=70 max=78
+  hwmon5/vram_ch_5         min=50 avg=68 max=78
+  hwmon5/vram_ch_6         min=50 avg=68 max=76
+  hwmon5/vram_ch_7         min=50 avg=66 max=76
+  hwmon5/vram_ch_8         min=54 avg=70 max=80
+  hwmon5/vram_ch_9         min=54 avg=71 max=80
+  hwmon5/vram_ch_10        min=50 avg=69 max=78
+  hwmon5/vram_ch_11        min=48 avg=65 max=74
+  hwmon5/vram_ch_12        min=54 avg=68 max=78
+  hwmon5/vram_ch_13        min=54 avg=70 max=78
+  hwmon5/vram_ch_14        min=52 avg=72 max=80
+  hwmon5/vram_ch_15        min=48 avg=66 max=74
+  hwmon5/pkg               min=53 avg=70 max=76
+  hwmon5/vram              min=54 avg=72 max=80
+  hwmon5/mctrl             min=39 avg=53 max=56
+  hwmon5/pcie              min=54 avg=70 max=74
+  hwmon5/vram_ch_0         min=52 avg=70 max=80
+  hwmon5/vram_ch_1         min=52 avg=70 max=78
+  hwmon5/vram_ch_2         min=54 avg=70 max=78
+  hwmon5/vram_ch_3         min=54 avg=71 max=80

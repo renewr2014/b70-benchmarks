@@ -1,4 +1,4 @@
-# Intel Arc Pro B70 + vLLM XPU: Qwen3.6-27B INT4 at 32 tok/s decode, ~1.6-1.8k tok/s prefill (single GPU)
+# Intel Arc Pro B70 + vLLM XPU: Qwen3.6-27B and Qwen3.8-27B INT4 at 32 tok/s decode, ~1.6-1.8k tok/s prefill (single GPU)
 
 The community consensus on the Arc Pro B70 is that vLLM is the painful, slow path
 and llama.cpp SYCL is the fast one. The published numbers back that up — ~13 tok/s
@@ -10,6 +10,11 @@ the config and method.
 **Headline: 32.2 tok/s decode at short context, 27.0 tok/s at 22.5k context,
 with prefill throughput of ~1,550-1,780 tok/s throughout — on one B70, serving
 a 27B model with a 32k context window.**
+
+> **Update 2026-09-01 — Qwen3.8-27B runs on this same stack, at the same speed,
+> with no container change.** Numbers, the quant-selection rule that decides
+> whether a build will load on XPU at all, and a chat-template bug that makes
+> bare requests fail: [see below](#update-2026-09-01-qwen3827b).
 
 ## Setup
 
@@ -99,6 +104,93 @@ Cross-checks after the run:
   partly architecture, not purely the serving stack. It's also likely why this
   model family was reported as not running on mainline vLLM XPU at all —
   Intel's llm-scaler container carries the support that makes this possible.
+
+## Update 2026-09-01: Qwen3.8-27B
+
+Qwen3.8 landed in August 2026. The 27B is a dense vision-language model on the
+same architectural foundation as Qwen3.5/3.6 — and on this box that turns out to
+be the whole story: **it runs on the identical stack, at the identical speed,
+with no image upgrade and no flag changes.**
+
+Same machine, same container (`0.14.0-b8.3.2`), same vLLM/torch build, same
+serve flags, same protocol. Kernel moved 7.0.0-27 → 7.0.0-30.
+
+| Prompt tokens | TTFT | Prefill tok/s | Decode tok/s | | 3.6 decode |
+|---:|---:|---:|---:|:--|---:|
+| 487 | 0.30s | 1,636 | **32.4** | | 32.2 |
+| 1,877 | 1.05s | 1,787 | **31.9** | | 31.6 |
+| 7,498 | 4.43s | 1,691 | **30.3** | | 30.1 |
+| 14,941 | 9.24s | 1,617 | **29.1** | | 28.5 |
+| 22,459 | 14.35s | 1,565 | **27.0** | | 27.0 |
+
+3.8 is ahead at four of five lengths, by 0.6–2.1%. Run-to-run variance is ±1%,
+so the honest reading is **no measurable difference**, not a speedup. Memory is
+identical to the digit: 17.89 GB weights, 21.57 GB footprint, a 34,304-token KV
+pool. Power is identical too: ~230 W sustained, 263 W peak. That is what you
+would expect from the same architecture at the same quant recipe, and it is the
+useful result — a generation jump in capability at zero cost in throughput,
+memory, or watts.
+
+### The quant is the whole gate — and how to tell before you download
+
+There is no Intel AutoRound INT4 build of Qwen3.8-27B. As of this date Intel has
+published GGUF (`q4km`, `q2ks` — wrong runtime for vLLM) and an experimental
+2.8-bits-per-weight mixed build that needs an unmerged vLLM PR. The W4A16
+AutoRound builds under Intel's org are for Qwen3.8-Flash-Next, a different model.
+
+The weights used here are a community build,
+[`Frozenlock/Qwen3.8-27B-int4-AutoRound`](https://huggingface.co/Frozenlock/Qwen3.8-27B-int4-AutoRound),
+chosen by reading `quantization_config` out of every Qwen3.8-27B repo on the Hub
+rather than by name or download count. **On the XPU path, one field decides
+whether a 4-bit build will load at all:**
+
+```
+"quant_method":    "auto-round",
+"packing_format":  "auto_round:auto_gptq",   <- this one
+"bits": 4, "group_size": 128, "sym": true
+```
+
+In vLLM's XPU path, `auto_round.py` routes to the IPEX backend, which accepts
+**awq- or gptq-packed** weights only. A `compressed-tensors` W4A16 build — same
+int4, same group size, same symmetric scheme, often the most-downloaded option —
+dispatches instead to Marlin kernels that have no XPU implementation. Identical
+numerics, and it still will not run. Of the 27B builds on the Hub, exactly one
+was in the accepted packing, and it happens to replicate Intel's 3.6 recipe
+exactly, down to keeping the Gated DeltaNet `in_proj_a`/`in_proj_b` projections
+in fp16.
+
+That is the same lesson as the 3.6 writeup, sharpened: **match the quant to the
+kernel, not to the download count.** The difference is that you can check it in
+one HTTP request, before spending 18 GB of bandwidth.
+
+### A chat-template bug that makes every bare request fail
+
+Worth knowing before you conclude the model is broken. Out of the box, a normal
+request returns HTTP 400:
+
+```
+Unexpected reasoning effort None. Supported types are xhigh (default), medium, and low.
+```
+
+The model's `chat_template.jinja` evaluates `reasoning_effort|default('xhigh')`.
+Jinja's `default` filter only substitutes when a name is **undefined**, but vLLM
+always passes the key through explicitly as `None` — so `None` sails past the
+default and hits the template's own `raise`. Any request that names neither
+switch fails.
+
+Two ways through, both verified:
+
+```jsonc
+// thinking off — skips the reasoning block entirely
+{"chat_template_kwargs": {"enable_thinking": false}}
+
+// thinking on — must be the TOP-LEVEL OpenAI field
+{"reasoning_effort": "low"}     // or "medium" / "xhigh"
+```
+
+Passing `reasoning_effort` *inside* `chat_template_kwargs` does not work — vLLM's
+own `None` wins. The benchmark above was run with thinking disabled, recorded in
+the results file header.
 
 ## How this compares to published numbers
 

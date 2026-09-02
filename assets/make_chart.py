@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Headline chart: B70 vLLM XPU decode speed vs context, with published baselines."""
+"""Headline chart: B70 vLLM XPU decode speed vs context, with published baselines.
+
+Two measured series (Qwen3.6-27B 2026-07-10, Qwen3.8-27B 2026-09-01). They
+coincide within run variance — that overlap IS the finding, so both are drawn
+rather than averaged, with the 3.8 markers ringed in surface color to stay
+legible where the lines cross."""
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -11,11 +16,14 @@ INK2 = "#52514e"
 MUTED = "#898781"
 GRID = "#e1e0d9"
 BASELINE = "#c3c2b7"
-SERIES = "#2a78d6"
+SERIES = "#2a78d6"      # categorical slot 1 — Qwen3.6
+SERIES_2 = "#eb6834"    # categorical slot 2 — Qwen3.8
 SANS = ["DejaVu Sans"]
 
 tokens = [488, 1874, 7493, 14939, 22460]
-decode = [32.2, 31.6, 30.1, 28.5, 27.0]
+decode = [32.2, 31.6, 30.1, 28.5, 27.0]          # Qwen3.6-27B, 2026-07-10
+tokens_38 = [487, 1877, 7498, 14941, 22459]
+decode_38 = [32.4, 31.9, 30.3, 29.1, 27.0]       # Qwen3.8-27B, 2026-09-01
 
 LCPP = 22.5   # best-tuned llama.cpp SYCL, Qwen3.5-27B Q4 (TeksEdge)
 VLLM_OLD = 13.4  # vLLM, mismatched quant, Qwen3.5-27B Q4 (TeksEdge)
@@ -39,21 +47,28 @@ ax.text(22460, LCPP + 0.7, "best published llama.cpp SYCL, 27B Q4 — 22.5",
 ax.text(22460, VLLM_OLD + 0.7, "published vLLM, mismatched quant, 27B Q4 — 13.4",
         ha="right", va="bottom", fontsize=8.5, color=INK2, family=SANS)
 
-# measured series
+# measured series — 3.6 underneath, 3.8 on top; they overlap by design
 ax.plot(tokens, decode, color=SERIES, linewidth=2.2, zorder=3,
         marker="o", markersize=6.5, markerfacecolor=SERIES,
-        markeredgecolor=SURFACE, markeredgewidth=1.4)
+        markeredgecolor=SURFACE, markeredgewidth=1.4, label="Qwen3.6-27B")
+ax.plot(tokens_38, decode_38, color=SERIES_2, linewidth=2.2, zorder=4,
+        marker="o", markersize=6.5, markerfacecolor=SERIES_2,
+        markeredgecolor=SURFACE, markeredgewidth=1.4, label="Qwen3.8-27B")
 
-# endpoint direct labels only
-ax.annotate("32.2", (tokens[0], decode[0]), textcoords="offset points",
-            xytext=(2, 9), fontsize=10, fontweight="bold", color=INK, family=SANS)
-ax.annotate("27.0", (tokens[-1], decode[-1]), textcoords="offset points",
-            xytext=(4, 9), fontsize=10, fontweight="bold", color=INK, family=SANS,
+# direct labels at the left endpoint only — at the right the two series are
+# equal to the reported precision, so one shared label carries both.
+ax.annotate("32.2–32.4", (tokens_38[0], decode_38[0]), textcoords="offset points",
+            xytext=(0, 11), fontsize=10, fontweight="bold", color=INK, family=SANS)
+ax.annotate("both 27.0", (tokens[-1], decode[-1]), textcoords="offset points",
+            xytext=(4, 10), fontsize=10, fontweight="bold", color=INK, family=SANS,
             ha="right")
-# series direct label (no legend box for a single series); ink text, colored mark
-ax.plot([8300, 9000], [32.55, 32.55], color=SERIES, linewidth=2.2,
-        solid_capstyle="round", zorder=3)
-ax.text(9300, 31.6, "this config — Intel AutoRound INT4,\nIntel llm-scaler container",
+
+# legend — two series, so identity is never carried by color alone
+leg = ax.legend(loc="lower left", bbox_to_anchor=(0.015, 0.02), frameon=False,
+                fontsize=9, labelcolor=INK2, handlelength=1.6, borderpad=0.2)
+for t in leg.get_texts():
+    t.set_family(SANS)
+ax.text(9300, 31.4, "same container, same flags —\nthe two lines coincide within ±1% run variance",
         fontsize=9, color=INK2, family=SANS, fontweight="bold", va="bottom")
 
 ax.set_xlim(0, 23400)
@@ -65,9 +80,9 @@ ax.set_xlabel("prompt tokens in context", fontsize=9.5, color=MUTED, family=SANS
 ax.set_ylabel("decode tok/s", fontsize=9.5, color=MUTED, family=SANS)
 
 # title block
-fig.text(0.055, 0.955, "One Arc Pro B70: 27B at 27–32 tok/s decode, nearly flat to 22.5k context",
+fig.text(0.055, 0.955, "Qwen3.6 and Qwen3.8 27B: 27–32 tok/s decode on one Arc Pro B70",
          fontsize=13, fontweight="bold", color=INK, family=SANS, va="top")
-fig.text(0.055, 0.885, "Qwen3.6-27B · vLLM XPU · single GPU, 32k context window · prefill ~1,550–1,780 tok/s throughout",
+fig.text(0.055, 0.885, "AutoRound INT4 · vLLM XPU · single GPU, 32k context window · prefill ~1,550–1,790 tok/s throughout",
          fontsize=9.5, color=INK2, family=SANS, va="top")
 fig.text(0.055, 0.052,
          "Baselines are published single figures on adjacent-generation models/quants, not same-machine head-to-heads.",
