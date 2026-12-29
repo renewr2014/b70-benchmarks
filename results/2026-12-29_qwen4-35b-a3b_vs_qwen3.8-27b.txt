@@ -1,0 +1,180 @@
+QWEN4-35B-A3B vs QWEN3.8-27B, same machine, same session, 2026-12-29
+CPU: AMD Ryzen 7 9700X | RAM: 29Gi | GPU: Arc Pro B70 [8086:e223] | Kernel: 7.0.0-48-generic
+Thinking off for both. Same script and protocol as the July and September files.
+
+NOT a model-only comparison. The serving stack differs too:
+  Qwen3.8: intel/llm-scaler-vllm:0.14.0-b8.3.2, no speculative decoding, prefix caching on
+  Qwen4:   vllm/vllm-openai-xpu:v0.36.0, MTP speculative decoding (2 tokens), n-gram table on SSD
+The script's summary table prints the decode rate of the median-TTFT run. Qwen4's decode varies
+run to run, so take medians from the individual run lines instead.
+The long-context prompt is repetitive, which can favor speculative decoding. See the
+natural-prompt section (600 tokens, 3 runs each) for a cross-check.
+
+Serve entries (llama-swap config):
+  "Qwen3.8-27B":
+    name: "Qwen3.8 27B (AutoRound INT4, community quant)"
+    proxy: "http://127.0.0.1:${PORT}"
+    healthCheckTimeout: 3600
+    cmd: |
+      docker run --rm --name vllm-${PORT} --privileged --net=host --device=/dev/dri -v /home/john/llm-models/hf-cache:/root/.cache/huggingface --shm-size="16g" -e HF_TOKEN=$HF_TOKEN -e HF_HUB_OFFLINE=1 --entrypoint /bin/bash intel/llm-scaler-vllm:0.14.0-b8.3.2 -c "source /opt/intel/oneapi/setvars.sh --force && vllm serve Frozenlock/Qwen3.8-27B-int4-AutoRound --dtype=float16 --port ${PORT} --served-model-name Qwen3.8-27B --allow-deprecated-quantization --max-model-len 32768 --enforce-eager --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3 --enable-prefix-caching"
+    cmdStop: docker stop vllm-${PORT}
+
+  # Side test added 2026-12-29. Log + undo: ~/Projects/b70-private/QWEN4_LOG.md
+  # Uses upstream vLLM (not the Intel llm-scaler image). RAM capped at 22 GB.
+  "Qwen4-35B-A3B":
+    name: "Qwen4 35B-A3B (TEST, community INT4)"
+    proxy: "http://127.0.0.1:${PORT}"
+    healthCheckTimeout: 900
+    cmd: |
+      docker run --rm --name vllm-${PORT} --device /dev/dri --group-add 990 --shm-size 4g --memory 22g --memory-swap 22g --ulimit memlock=-1:-1 -p 127.0.0.1:${PORT}:8000 -v /home/john/llm-models/hf-cache:/hf:ro -v /home/john/llm-models/qwen4-test/cache:/root/.cache -e HF_HUB_OFFLINE=1 -e VLLM_NO_USAGE_STATS=1 -e VLLM_WORKER_MULTIPROC_METHOD=spawn -e SYCL_CACHE_PERSISTENT=0 -e UR_L0_ENABLE_RELAXED_ALLOCATION_LIMITS=1 -e ZE_ENABLE_PCI_ID_DEVICE_ORDER=1 vllm/vllm-openai-xpu:v0.36.0 /hf/hub/models--chwar102145--Qwen4-35B-A3B-W4A16-G128-AutoRound-FP8PLE/snapshots/f4322b88fca77605e650378866362ff287e672eb --served-model-name Qwen4-35B-A3B --trust-remote-code --language-model-only --enforce-eager --max-model-len 32768 --max-num-seqs 2 --gpu-memory-utilization 0.94 --engram-config '{"disk_offload": true}' --speculative-config '{"method":"mtp","num_speculative_tokens":2}' --reasoning-parser qwen4 --enable-auto-tool-choice --tool-call-parser qwen4
+    cmdStop: docker stop vllm-${PORT}
+
+========================================================================
+LONG-CONTEXT BENCHMARK — Qwen3.8-27B @ http://127.0.0.1:9090
+========================================================================
+Date: 2026-12-29T10:22:21-06:00
+Host: Linux-7.0.0-48-generic-x86_64-with-glibc2.43
+Extra request body: {"chat_template_kwargs": {"enable_thinking": false}}
+Record your GPU, driver, serving stack, and exact serve flags alongside
+these results — numbers without an environment are not reproducible.
+========================================================================
+
+Loading model (warmup)...
+Model ready in 0.2s
+[~512 tok] run 1/3... prompt=489  TTFT=0.30s  prefill=1649 tok/s  decode=32.3 tok/s
+[~512 tok] run 2/3... prompt=487  TTFT=0.30s  prefill=1648 tok/s  decode=32.3 tok/s
+[~512 tok] run 3/3... prompt=489  TTFT=0.30s  prefill=1657 tok/s  decode=32.3 tok/s
+[~2048 tok] run 1/3... prompt=1877  TTFT=1.07s  prefill=1751 tok/s  decode=31.8 tok/s
+[~2048 tok] run 2/3... prompt=1876  TTFT=1.07s  prefill=1750 tok/s  decode=31.8 tok/s
+[~2048 tok] run 3/3... prompt=1876  TTFT=1.07s  prefill=1749 tok/s  decode=31.9 tok/s
+[~8192 tok] run 1/3... prompt=7498  TTFT=4.44s  prefill=1690 tok/s  decode=30.3 tok/s
+[~8192 tok] run 2/3... prompt=7498  TTFT=4.45s  prefill=1686 tok/s  decode=30.3 tok/s
+[~8192 tok] run 3/3... prompt=7496  TTFT=4.44s  prefill=1688 tok/s  decode=30.3 tok/s
+[~16384 tok] run 1/3... prompt=14943  TTFT=9.26s  prefill=1614 tok/s  decode=29.0 tok/s
+[~16384 tok] run 2/3... prompt=14941  TTFT=9.23s  prefill=1619 tok/s  decode=29.0 tok/s
+[~16384 tok] run 3/3... prompt=14942  TTFT=9.27s  prefill=1612 tok/s  decode=28.5 tok/s
+[~24576 tok] run 1/3... prompt=22460  TTFT=14.31s  prefill=1569 tok/s  decode=26.9 tok/s
+[~24576 tok] run 2/3... prompt=22461  TTFT=14.33s  prefill=1568 tok/s  decode=27.1 tok/s
+[~24576 tok] run 3/3... prompt=22463  TTFT=14.28s  prefill=1573 tok/s  decode=26.8 tok/s
+
+========================================================================
+RESULTS (median of runs)
+========================================================================
+Prompt tok     TTFT  Prefill tok/s  Decode tok/s
+--------------------------------------------------
+       487    0.30s           1648          32.3
+      1877    1.07s           1751          31.8
+      7496    4.44s           1688          30.3
+     14943    9.26s           1614          29.0
+     22460   14.31s           1569          26.9
+
+Temps during run (°C):
+  hwmon7/vram_ch_4         min=36 avg=60 max=72
+  hwmon7/vram_ch_5         min=34 avg=56 max=70
+  hwmon7/vram_ch_6         min=34 avg=57 max=70
+  hwmon7/vram_ch_7         min=34 avg=54 max=68
+  hwmon7/vram_ch_8         min=38 avg=58 max=72
+  hwmon7/vram_ch_9         min=38 avg=60 max=74
+  hwmon7/vram_ch_10        min=34 avg=59 max=72
+  hwmon7/vram_ch_11        min=34 avg=53 max=68
+  hwmon7/vram_ch_12        min=38 avg=56 max=70
+  hwmon7/vram_ch_13        min=40 avg=60 max=72
+  hwmon7/vram_ch_14        min=38 avg=62 max=74
+  hwmon7/vram_ch_15        min=34 avg=54 max=68
+  hwmon7/pkg               min=38 avg=63 max=72
+  hwmon7/vram              min=40 avg=62 max=74
+  hwmon7/mctrl             min=29 avg=47 max=54
+  hwmon7/pcie              min=38 avg=62 max=71
+  hwmon7/vram_ch_0         min=36 avg=58 max=72
+  hwmon7/vram_ch_1         min=36 avg=60 max=74
+  hwmon7/vram_ch_2         min=38 avg=58 max=72
+  hwmon7/vram_ch_3         min=36 avg=60 max=74
+
+--- natural prompts, Qwen3.8-27B
+explain run 1: out=600 TTFT=0.12s decode=32.0 tok/s
+explain run 2: out=600 TTFT=0.08s decode=32.0 tok/s
+explain run 3: out=600 TTFT=0.08s decode=32.0 tok/s
+explain median: 32.0 tok/s
+story run 1: out=600 TTFT=0.08s decode=32.0 tok/s
+story run 2: out=600 TTFT=0.08s decode=32.0 tok/s
+story run 3: out=600 TTFT=0.08s decode=32.0 tok/s
+story median: 32.0 tok/s
+code run 1: out=600 TTFT=0.08s decode=32.0 tok/s
+code run 2: out=600 TTFT=0.08s decode=32.0 tok/s
+code run 3: out=600 TTFT=0.08s decode=32.0 tok/s
+code median: 32.0 tok/s
+
+========================================================================
+LONG-CONTEXT BENCHMARK — Qwen4-35B-A3B @ http://127.0.0.1:9090
+========================================================================
+Date: 2026-12-29T10:28:40-06:00
+Host: Linux-7.0.0-48-generic-x86_64-with-glibc2.43
+Extra request body: {"chat_template_kwargs": {"enable_thinking": false}}
+Record your GPU, driver, serving stack, and exact serve flags alongside
+these results — numbers without an environment are not reproducible.
+========================================================================
+
+Loading model (warmup)...
+Model ready in 0.2s
+[~512 tok] run 1/3... prompt=503  TTFT=0.41s  prefill=1237 tok/s  decode=63.0 tok/s
+[~512 tok] run 2/3... prompt=498  TTFT=0.31s  prefill=1604 tok/s  decode=66.4 tok/s
+[~512 tok] run 3/3... prompt=501  TTFT=0.30s  prefill=1653 tok/s  decode=61.5 tok/s
+[~2048 tok] run 1/3... prompt=1889  TTFT=0.57s  prefill=3320 tok/s  decode=64.3 tok/s
+[~2048 tok] run 2/3... prompt=1885  TTFT=0.41s  prefill=4622 tok/s  decode=66.7 tok/s
+[~2048 tok] run 3/3... prompt=1886  TTFT=0.40s  prefill=4658 tok/s  decode=63.6 tok/s
+[~8192 tok] run 1/3... prompt=7504  TTFT=2.34s  prefill=3206 tok/s  decode=61.9 tok/s
+[~8192 tok] run 2/3... prompt=7506  TTFT=1.74s  prefill=4311 tok/s  decode=60.5 tok/s
+[~8192 tok] run 3/3... prompt=7507  TTFT=1.74s  prefill=4313 tok/s  decode=60.5 tok/s
+[~16384 tok] run 1/3... prompt=14953  TTFT=3.57s  prefill=4194 tok/s  decode=63.9 tok/s
+[~16384 tok] run 2/3... prompt=14956  TTFT=3.59s  prefill=4162 tok/s  decode=62.2 tok/s
+[~16384 tok] run 3/3... prompt=14954  TTFT=3.58s  prefill=4177 tok/s  decode=65.7 tok/s
+[~24576 tok] run 1/3... prompt=22472  TTFT=5.48s  prefill=4097 tok/s  decode=60.9 tok/s
+[~24576 tok] run 2/3... prompt=22473  TTFT=5.48s  prefill=4102 tok/s  decode=69.1 tok/s
+[~24576 tok] run 3/3... prompt=22472  TTFT=5.48s  prefill=4104 tok/s  decode=66.7 tok/s
+
+========================================================================
+RESULTS (median of runs)
+========================================================================
+Prompt tok     TTFT  Prefill tok/s  Decode tok/s
+--------------------------------------------------
+       498    0.31s           1604          66.4
+      1885    0.41s           4622          66.7
+      7506    1.74s           4311          60.5
+     14954    3.58s           4177          65.7
+     22473    5.48s           4102          69.1
+
+Temps during run (°C):
+  hwmon7/vram_ch_4         min=52 avg=62 max=68
+  hwmon7/vram_ch_5         min=50 avg=58 max=64
+  hwmon7/vram_ch_6         min=50 avg=59 max=66
+  hwmon7/vram_ch_7         min=50 avg=56 max=62
+  hwmon7/vram_ch_8         min=54 avg=62 max=66
+  hwmon7/vram_ch_9         min=54 avg=64 max=70
+  hwmon7/vram_ch_10        min=50 avg=60 max=66
+  hwmon7/vram_ch_11        min=48 avg=55 max=60
+  hwmon7/vram_ch_12        min=54 avg=60 max=66
+  hwmon7/vram_ch_13        min=56 avg=63 max=68
+  hwmon7/vram_ch_14        min=52 avg=63 max=68
+  hwmon7/vram_ch_15        min=48 avg=55 max=60
+  hwmon7/pkg               min=53 avg=63 max=70
+  hwmon7/vram              min=56 avg=64 max=70
+  hwmon7/mctrl             min=40 avg=47 max=52
+  hwmon7/pcie              min=55 avg=64 max=70
+  hwmon7/vram_ch_0         min=52 avg=61 max=66
+  hwmon7/vram_ch_1         min=52 avg=62 max=68
+  hwmon7/vram_ch_2         min=54 avg=61 max=66
+  hwmon7/vram_ch_3         min=54 avg=63 max=70
+
+--- natural prompts, Qwen4-35B-A3B
+explain run 1: out=600 TTFT=0.11s decode=59.3 tok/s
+explain run 2: out=600 TTFT=0.10s decode=58.1 tok/s
+explain run 3: out=600 TTFT=0.12s decode=56.1 tok/s
+explain median: 58.1 tok/s
+story run 1: out=600 TTFT=0.10s decode=49.1 tok/s
+story run 2: out=596 TTFT=0.09s decode=50.5 tok/s
+story run 3: out=600 TTFT=0.09s decode=47.8 tok/s
+story median: 49.1 tok/s
+code run 1: out=600 TTFT=0.10s decode=69.2 tok/s
+code run 2: out=600 TTFT=0.10s decode=72.0 tok/s
+code run 3: out=600 TTFT=0.10s decode=70.3 tok/s
+code median: 70.3 tok/s
